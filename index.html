@@ -71,6 +71,17 @@
   .actual-input { font-weight: 600; color: #7fa8a0; }
   .cum-cell { text-align: right; font-size: 13px; color: #a89686; }
 
+  .report-wrap { padding: 14px 16px 0; }
+  .report-preview {
+    white-space: pre-wrap; font-family: 'Noto Sans Khmer', 'Khmer Sangam MN', system-ui, sans-serif;
+    font-size: 15px; line-height: 1.7; margin: 6px 0 12px;
+  }
+  .copy-btn {
+    width: 100%; padding: 12px; border: none; border-radius: 8px;
+    background: #7fa8a0; color: #fffdf8; font-size: 15px; font-weight: 700;
+  }
+  .copy-btn.done { background: #4a3f42; }
+
   .save-indicator { text-align: center; font-size: 12px; color: #b3a493; margin-top: 10px; height: 16px; }
 </style>
 </head>
@@ -118,6 +129,14 @@
       <div class="r">累計</div>
     </div>
     <div id="rows"></div>
+  </div>
+</div>
+
+<div class="report-wrap">
+  <div class="card">
+    <div class="label">月末の報告文(表示中の月)</div>
+    <div class="report-preview" id="reportPreview"></div>
+    <button class="copy-btn" id="copyReport">報告文をコピー</button>
   </div>
 </div>
 
@@ -276,6 +295,8 @@ function updateComputedOnly(){
   document.getElementById('planSum').textContent = `${formatHours(planSum) || 0}h`;
   document.getElementById('actualSum').textContent = `${formatHours(actualSum) || 0}h`;
 
+  document.getElementById('reportPreview').textContent = buildReport(actualSum);
+
   const goalNum = parseHours(data.goal);
   const progressBlock = document.getElementById('progressBlock');
   if (goalNum !== null && goalNum > 0) {
@@ -288,6 +309,45 @@ function updateComputedOnly(){
     progressBlock.style.display = 'none';
   }
 }
+
+function buildReport(actualSum){
+  return [
+    `សួស្តី រាយការណ៍សម្រាប់ខែ:${month}`,
+    `ម៉ោង:${formatHours(actualSum) || 0}`,
+    `ការសិក្សា:`,
+    `ដោយសារការងារ`,
+    `សូមអរគុណ`
+  ].join("\n");
+}
+
+function copyText(text){
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy') ? resolve() : reject(); } catch(e) { reject(e); }
+    document.body.removeChild(ta);
+  });
+}
+
+document.getElementById('copyReport').addEventListener('click', () => {
+  const btn = document.getElementById('copyReport');
+  const text = document.getElementById('reportPreview').textContent;
+  copyText(text).then(() => {
+    btn.textContent = "コピーしました";
+    btn.classList.add('done');
+  }).catch(() => {
+    btn.textContent = "コピーできませんでした(長押しで選択してください)";
+  }).finally(() => {
+    setTimeout(() => { btn.textContent = "報告文をコピー"; btn.classList.remove('done'); }, 2000);
+  });
+});
 
 document.getElementById('goalInput').addEventListener('input', (e) => {
   const clean = sanitizeNumericInput(e.target.value);
