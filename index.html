@@ -82,6 +82,17 @@
   }
   .copy-btn.done { background: #4a3f42; }
 
+  .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+  .sub-btn {
+    flex: 1; padding: 10px 6px; border: 1px solid #7fa8a0; border-radius: 8px;
+    background: #fffdf8; color: #4a3f42; font-size: 13px; font-weight: 600;
+  }
+  .backup-note { font-size: 12px; color: #a89686; margin-top: 4px; }
+  .restore-area {
+    width: 100%; min-height: 80px; margin-top: 8px; padding: 8px; font-size: 12px;
+    border: 1px solid #dcd0bf; border-radius: 8px; background: #fffdf8; color: #4a3f42;
+  }
+
   .save-indicator { text-align: center; font-size: 12px; color: #b3a493; margin-top: 10px; height: 16px; }
 </style>
 </head>
@@ -137,6 +148,25 @@
     <div class="label">月末の報告文(表示中の月)</div>
     <div class="report-preview" id="reportPreview"></div>
     <button class="copy-btn" id="copyReport">報告文をコピー</button>
+  </div>
+</div>
+
+<div class="report-wrap">
+  <div class="card">
+    <div class="label">バックアップ(全期間の記録)</div>
+    <div class="backup-note" id="lastBackup"></div>
+    <div class="btn-row">
+      <button class="sub-btn" id="backupCopy">コピー</button>
+      <button class="sub-btn" id="backupFile">ファイルに保存</button>
+    </div>
+    <div class="label" style="margin-top:14px;">復元</div>
+    <textarea class="restore-area" id="restoreText" placeholder="バックアップの文字をここに貼り付け"></textarea>
+    <div class="btn-row">
+      <button class="sub-btn" id="restorePaste">貼り付けた内容で復元</button>
+      <button class="sub-btn" id="restoreFileBtn">ファイルから復元</button>
+    </div>
+    <input type="file" id="restoreFile" accept=".json,application/json,text/plain" style="display:none;">
+    <div class="backup-note" id="backupMsg"></div>
   </div>
 </div>
 
@@ -348,6 +378,93 @@ document.getElementById('copyReport').addEventListener('click', () => {
     setTimeout(() => { btn.textContent = "報告文をコピー"; btn.classList.remove('done'); }, 2000);
   });
 });
+
+// ---- Backup / restore ----
+const BACKUP_META_KEY = "timelog_meta_lastBackup";
+
+function collectBackup(){
+  const months = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (/^timelog_\d{4}_\d{2}$/.test(k)) months[k] = JSON.parse(localStorage.getItem(k));
+  }
+  return JSON.stringify({ app: "timelog", version: 1, exportedAt: new Date().toISOString(), months });
+}
+
+function markBackedUp(){
+  try { localStorage.setItem(BACKUP_META_KEY, new Date().toISOString()); } catch(e) {}
+  showLastBackup();
+}
+
+function showLastBackup(){
+  let t = null;
+  try { t = localStorage.getItem(BACKUP_META_KEY); } catch(e) {}
+  const el = document.getElementById('lastBackup');
+  if (t) {
+    const d = new Date(t);
+    el.textContent = `最終バックアップ:${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;
+  } else {
+    el.textContent = "まだバックアップしていません";
+  }
+}
+
+function setBackupMsg(msg){ document.getElementById('backupMsg').textContent = msg; }
+
+function restoreFromText(text){
+  let obj;
+  try { obj = JSON.parse(text.trim()); } catch(e) { setBackupMsg("読み込めませんでした。バックアップの文字をすべて貼り付けてください。"); return; }
+  if (!obj || obj.app !== "timelog" || typeof obj.months !== "object") {
+    setBackupMsg("timelog のバックアップではないようです。"); return;
+  }
+  const keys = Object.keys(obj.months).filter(k => /^timelog_\d{4}_\d{2}$/.test(k));
+  if (keys.length === 0) { setBackupMsg("バックアップに記録が入っていません。"); return; }
+  if (!confirm(`${keys.length}か月分の記録を復元します。同じ月の今の記録は上書きされます。よろしいですか？`)) return;
+  keys.forEach(k => localStorage.setItem(k, JSON.stringify(obj.months[k])));
+  loadMonth();
+  buildRows();
+  document.getElementById('restoreText').value = "";
+  setBackupMsg(`${keys.length}か月分を復元しました。`);
+}
+
+document.getElementById('backupCopy').addEventListener('click', () => {
+  copyText(collectBackup()).then(() => {
+    markBackedUp();
+    setBackupMsg("コピーしました。メモアプリなどに貼り付けて保存してください。");
+  }).catch(() => setBackupMsg("コピーできませんでした。"));
+});
+
+document.getElementById('backupFile').addEventListener('click', () => {
+  const blob = new Blob([collectBackup()], { type: "application/json" });
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `timelog-backup-${d.getFullYear()}${pad2(d.getMonth()+1)}${pad2(d.getDate())}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  markBackedUp();
+  setBackupMsg("ファイルを保存しました(「ファイル」アプリのダウンロードに入ります)。");
+});
+
+document.getElementById('restorePaste').addEventListener('click', () => {
+  restoreFromText(document.getElementById('restoreText').value);
+});
+
+document.getElementById('restoreFileBtn').addEventListener('click', () => {
+  document.getElementById('restoreFile').click();
+});
+
+document.getElementById('restoreFile').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => restoreFromText(String(r.result));
+  r.readAsText(f);
+  e.target.value = "";
+});
+
+showLastBackup();
 
 document.getElementById('goalInput').addEventListener('input', (e) => {
   const clean = sanitizeNumericInput(e.target.value);
